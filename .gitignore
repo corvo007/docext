@@ -1,0 +1,9 @@
+node_modules/
+dist/
+native/build/
+native/lib/
+artifacts/
+dist-pkg/
+debug-files/
+*.tgz
+.DS_Store

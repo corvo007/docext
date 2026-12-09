@@ -1,0 +1,112 @@
+name: build native addon
+
+on:
+  push:
+    # branches-only: tags are excluded so `v*` tag pushes only trigger publish.yml.
+    branches: ["**"]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32
+            arch: x64
+            node: 22
+          - os: macos-15
+            platform: darwin
+            arch: arm64
+            node: 22
+          - os: ubuntu-24.04
+            platform: linux
+            arch: x64
+            node: 22
+
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    env:
+      # macOS 14 runners retired on 2026-11-02; building on macOS 15 keeps the
+      # LC_BUILD_VERSION minos 14.0 floor instead of inheriting the host's 15.0.
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install build tools (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential pkg-config libcurl4-openssl-dev
+
+      - name: Cache native dependencies
+        uses: actions/cache@v5
+        with:
+          path: native/lib
+          key: docext-deps-v5-${{ matrix.platform }}-${{ matrix.arch }}-ort1.31.1-mupdf1.27.0
+          restore-keys: |
+            docext-deps-v5-${{ matrix.platform }}-${{ matrix.arch }}-
+
+      - name: Install build tools & JS dependencies
+        run: npm install --ignore-scripts --omit=optional --package-lock=false
+
+      - name: Download & build native dependencies
+        run: node scripts/setup-deps.mjs
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+
+      - name: Verify native dependencies
+        shell: bash
+        run: |
+          echo "=== ORT ==="
+          cat native/lib/onnxruntime/VERSION && ls native/lib/onnxruntime/lib/ || echo "ORT missing!"
+          echo "=== MuPDF ==="
+          ls native/lib/mupdf/lib/ || echo "MuPDF lib dir missing!"
+
+      - name: Build docext.node
+        run: npm run build:native
+
+      - name: Build TypeScript wrapper
+        run: npm run build
+
+      - name: Smoke test
+        run: node scripts/smoke-test.mjs
+
+      - name: Collect build artifacts
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          cp native/build/Release/docext.node artifacts/
+          cp native/build/Release/*onnxruntime* artifacts/
+          if [ "${{ matrix.platform }}" = "win32" ]; then
+            cp native/build/Release/DirectML.dll native/build/Release/dxcompiler.dll artifacts/
+            cp native/build/Release/sentry-crash.exe native/build/Release/sentry-wer.dll artifacts/
+          else
+            cp native/build/Release/sentry-crash artifacts/
+          fi
+          if [ "${{ matrix.platform }}" = "darwin" ]; then
+            codesign --force --sign - artifacts/sentry-crash
+            codesign --force --sign - artifacts/docext.node
+          fi
+          ls -lh artifacts/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: docext-${{ matrix.platform }}-${{ matrix.arch }}
+          path: artifacts/
+          retention-days: 7
