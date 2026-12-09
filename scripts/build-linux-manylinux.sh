@@ -20,7 +20,7 @@ set -eu
 
 NODE_VERSION=v22.22.0
 
-dnf install -y -q zlib-devel libcurl-devel
+dnf install -y -q zlib-devel libcurl-devel unzip
 # AlmaLinux 8's own nodejs is too old for the build scripts: take the official build (glibc 2.28 too).
 curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-x64.tar.xz" | tar -xJ -C /opt
 export PATH="/opt/node-${NODE_VERSION}-linux-x64/bin:$PATH"
@@ -35,5 +35,21 @@ node scripts/setup-deps.mjs
 npm run build:native
 node scripts/smoke-test.mjs
 
-echo "Highest glibc symbol versions needed (expect GLIBC_2.28 or lower):"
-objdump -T native/build/Release/docext.node | grep -o 'GLIBC_[0-9.]*' | sort -V -u | tail -1
+echo "Checking glibc symbol ceiling (expect GLIBC_2.28 or lower) and dynamic links:"
+for bin in native/build/Release/docext.node native/build/Release/sentry-crash; do
+  max_glibc=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -V -u | tail -1 || true)
+  echo "$bin highest GLIBC: ${max_glibc:-none}"
+  if [ -n "$max_glibc" ] && [ "$(printf '%s\nGLIBC_2.28\n' "$max_glibc" | sort -V | tail -1)" != "GLIBC_2.28" ]; then
+    echo "ERROR: $bin requires $max_glibc (> GLIBC_2.28)" >&2
+    exit 1
+  fi
+  if readelf -d "$bin" | grep -qE 'libstdc\+\+\.so|libcurl\.so'; then
+    echo "ERROR: $bin dynamically links forbidden library:" >&2
+    readelf -d "$bin" | grep -E 'libstdc\+\+\.so|libcurl\.so' >&2
+    exit 1
+  fi
+done
+if readelf -d native/build/Release/docext.node | grep -q onnxruntime; then
+  echo "ERROR: docext.node dynamically links onnxruntime" >&2
+  exit 1
+fi

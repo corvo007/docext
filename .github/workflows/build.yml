@@ -47,24 +47,26 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      - name: Install build tools (Linux)
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake build-essential pkg-config libcurl4-openssl-dev
-
       - name: Cache native dependencies
         uses: actions/cache@v5
         with:
           path: native/lib
-          key: docext-deps-v5-${{ matrix.platform }}-${{ matrix.arch }}-ort1.31.1-mupdf1.27.0
+          key: docext-deps-v6-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.platform == 'linux' && 'manylinux228-' || '' }}ort1.31.1-mupdf1.27.0
           restore-keys: |
-            docext-deps-v5-${{ matrix.platform }}-${{ matrix.arch }}-
+            docext-deps-v6-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.platform == 'linux' && 'manylinux228-' || '' }}
+
+      - name: Build native addon in manylinux_2_28
+        if: matrix.platform == 'linux'
+        run: |
+          docker run --rm -v "$PWD":/docext -w /docext quay.io/pypa/manylinux_2_28_x86_64 sh scripts/build-linux-manylinux.sh
+          sudo chown -R "$(id -u):$(id -g)" native node_modules
 
       - name: Install build tools & JS dependencies
+        if: matrix.platform != 'linux'
         run: npm install --ignore-scripts --omit=optional --package-lock=false
 
       - name: Download & build native dependencies
+        if: matrix.platform != 'linux'
         run: node scripts/setup-deps.mjs
         env:
           TARGET_ARCH: ${{ matrix.arch }}
@@ -78,6 +80,7 @@ jobs:
           ls native/lib/mupdf/lib/ || echo "MuPDF lib dir missing!"
 
       - name: Build docext.node
+        if: matrix.platform != 'linux'
         run: npm run build:native
 
       - name: Build TypeScript wrapper
@@ -95,6 +98,7 @@ jobs:
           if [ "${{ matrix.platform }}" = "win32" ]; then
             cp native/build/Release/DirectML.dll native/build/Release/dxcompiler.dll artifacts/
             cp native/build/Release/sentry-crash.exe native/build/Release/sentry-wer.dll artifacts/
+            node scripts/bundle-vcruntime.mjs artifacts
           else
             cp native/build/Release/sentry-crash artifacts/
           fi

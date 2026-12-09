@@ -43,10 +43,15 @@ function run(cmd, opts = {}) {
   execSync(cmd, { stdio: "pipe", ...opts });
 }
 
-// --retry-all-errors arrived in curl 7.71; the manylinux_2_28 build image has 7.61.
-const RETRY_ALL = execSync("curl --help all", { encoding: "utf8" }).includes("--retry-all-errors")
-  ? "--retry-all-errors"
-  : "";
+// --retry-all-errors arrived in curl 7.71; the manylinux_2_28 build image has 7.61 (which also rejects `--help all`).
+let RETRY_ALL = "";
+try {
+  if (execSync("curl --help all", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).includes("--retry-all-errors")) {
+    RETRY_ALL = "--retry-all-errors";
+  }
+} catch {
+  // Older curl (e.g. AlmaLinux 8 curl 7.61) exits non-zero on `--help all`.
+}
 
 function download(url, dest, sha256) {
   console.log(`  curl ${url.split("/").pop()}...`);
