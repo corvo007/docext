@@ -31,7 +31,7 @@ jobs:
           - os: windows-latest
             platform: win32
             arch: x64
-          - os: macos-15
+          - os: macos-26
             platform: darwin
             arch: arm64
           - os: ubuntu-24.04
@@ -41,8 +41,8 @@ jobs:
     name: build-${{ matrix.platform }}-${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     env:
-      # macOS 14 runners retired on 2026-11-02; building on macOS 15 keeps the same floor the
-      # 0.4.1 binaries had (LC_BUILD_VERSION minos 14.0) instead of inheriting the host's 15.0.
+      # macOS 14 runners retired on 2026-11-02; building on macOS 26 keeps the same floor the
+      # 0.4.1 binaries had (LC_BUILD_VERSION minos 14.0) instead of inheriting the host's SDK floor.
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       # Native debug files for crash symbolication; the upload step is skipped without it.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
